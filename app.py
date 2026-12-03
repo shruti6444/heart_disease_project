@@ -29,6 +29,7 @@ from data_visualization import (
     create_distribution_figure,
     create_outcome_comparison_figure
 )
+from feature_scaling import robust_scale_features
 
 # ============================================
 # PAGE CONFIGURATION
@@ -553,6 +554,74 @@ if numeric_columns:
         )
 else:
     st.info("No numerical columns are available to visualize.")
+
+
+# ============================================
+# ROBUST FEATURE SCALING
+# ============================================
+
+st.divider()
+st.header("⚖️ Robust Numerical Feature Scaling")
+st.write(
+    "Features are centered on their median and divided by their "
+    "interquartile range (IQR = Q3 − Q1). This robust scaling is less "
+    "sensitive to outliers and skew than mean/standard-deviation scaling. "
+    "Encoded categorical columns and HeartDisease are left unchanged; "
+    "missing values are preserved."
+)
+
+scaled_data, scaling_parameters = robust_scale_features(
+    headers,
+    data,
+    numeric_columns,
+    categorical_columns=category_mappings.keys(),
+    target_column="HeartDisease"
+)
+
+if scaling_parameters:
+    scaling_display = []
+
+    for column, parameters in scaling_parameters.items():
+        scaling_display.append({
+            "Feature": column,
+            "Median": round(parameters["median"], 4),
+            "Q1": round(parameters["q1"], 4),
+            "Q3": round(parameters["q3"], 4),
+            "IQR": round(parameters["iqr"], 4),
+            "Applied Scale": round(parameters["applied_scale"], 4)
+        })
+
+    st.subheader("Manual Scaling Parameters")
+    st.dataframe(
+        scaling_display,
+        width="stretch",
+        hide_index=True
+    )
+
+    if any(parameters["iqr"] == 0 for parameters in scaling_parameters.values()):
+        st.info(
+            "A feature with zero IQR uses a scale of 1 to avoid division by "
+            "zero while preserving its distance from the median."
+        )
+
+    scaled_display_data = []
+
+    for row in scaled_data:
+        row_dictionary = {}
+
+        for index, column in enumerate(headers):
+            row_dictionary[column] = row[index]
+
+        scaled_display_data.append(row_dictionary)
+
+    st.subheader("Dataset with Robust-Scaled Numerical Features")
+    st.dataframe(
+        scaled_display_data,
+        width="stretch",
+        hide_index=True
+    )
+else:
+    st.info("No eligible numerical features were found to scale.")
 
 
 # ============================================
