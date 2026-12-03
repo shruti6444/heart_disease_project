@@ -303,16 +303,19 @@ def mode_imputation(data, headers):
 
     for column_index in range(len(headers)):
 
-        values = get_numeric_values(
-            data,
-            column_index
-        )
+        values = []
 
-        if len(values) > 0:
+        for row in data:
+            if column_index >= len(row):
+                continue
 
-            column_modes[column_index] = (
-                manual_mode(values)
-            )
+            value = row[column_index]
+
+            if not is_missing(value):
+                values.append(value)
+
+        if values:
+            column_modes[column_index] = manual_mode(values)
 
     for row in data:
 
@@ -329,12 +332,7 @@ def mode_imputation(data, headers):
 
                 if column_index in column_modes:
 
-                    new_row[column_index] = str(
-                        round(
-                            column_modes[column_index],
-                            2
-                        )
-                    )
+                    new_row[column_index] = column_modes[column_index]
 
         new_data.append(new_row)
 

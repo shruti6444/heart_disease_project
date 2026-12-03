@@ -1,0 +1,442 @@
+import math
+
+import matplotlib
+
+matplotlib.use("Agg")
+
+import matplotlib.pyplot as plt
+from matplotlib.patches import Patch
+
+from missing_values import is_missing
+from statistics import calculate_mean, calculate_median
+
+
+COLORS = [
+    "#287271",
+    "#E76F51",
+    "#457B9D",
+    "#E9C46A",
+    "#8A5A9E",
+    "#6A994E"
+]
+
+
+def _collect_numeric_values(headers, data, columns):
+    values_by_column = {}
+
+    for column in columns:
+        column_index = headers.index(column)
+        values = []
+
+        for row in data:
+            if column_index >= len(row) or is_missing(row[column_index]):
+                continue
+
+            try:
+                values.append(float(row[column_index]))
+            except ValueError:
+                continue
+
+        if values:
+            values_by_column[column] = values
+
+    return values_by_column
+
+
+def _is_discrete_column(column, values, category_mappings):
+    if column in category_mappings:
+        return True
+
+    unique_values = set(values)
+    return (
+        len(unique_values) <= 10
+        and all(value.is_integer() for value in unique_values)
+    )
+
+
+def _category_tick_labels(column, values, category_mappings):
+    mapping = category_mappings.get(column, {})
+    labels_by_code = {
+        str(code): str(category)
+        for category, code in mapping.items()
+    }
+
+    return [
+        labels_by_code.get(str(int(value)), str(int(value)))
+        for value in values
+    ]
+
+
+def _style_axes(axis):
+    axis.set_facecolor("#F6F8FA")
+    axis.grid(axis="y", color="#C9D2D9", alpha=0.55, linewidth=0.7)
+    axis.set_axisbelow(True)
+    axis.spines["top"].set_visible(False)
+    axis.spines["right"].set_visible(False)
+
+
+def create_distribution_figure(headers, data, numeric_columns, category_mappings):
+    values_by_column = _collect_numeric_values(
+        headers,
+        data,
+        numeric_columns
+    )
+
+    columns = list(values_by_column)
+
+    if not columns:
+        return None
+
+    column_count = 3
+    row_count = math.ceil(len(columns) / column_count)
+
+    with plt.rc_context({
+        "figure.facecolor": "white",
+        "axes.labelcolor": "#263238",
+        "axes.titlecolor": "#17324D",
+        "xtick.color": "#263238",
+        "ytick.color": "#263238",
+        "font.size": 9
+    }):
+        figure, axes = plt.subplots(
+            row_count,
+            column_count,
+            figsize=(15, 4.1 * row_count),
+            squeeze=False
+        )
+
+        for column_index, column in enumerate(columns):
+            axis = axes[column_index // column_count][column_index % column_count]
+            values = values_by_column[column]
+            color = COLORS[column_index % len(COLORS)]
+            _style_axes(axis)
+
+            if _is_discrete_column(column, values, category_mappings):
+                counts = {}
+
+                for value in values:
+                    counts[value] = counts.get(value, 0) + 1
+
+                categories = sorted(counts)
+                bars = axis.bar(
+                    range(len(categories)),
+                    [counts[value] for value in categories],
+                    color=color,
+                    edgecolor="white",
+                    linewidth=0.8
+                )
+                axis.set_xticks(range(len(categories)))
+                axis.set_xticklabels(
+                    _category_tick_labels(
+                        column,
+                        categories,
+                        category_mappings
+                    ),
+                    rotation=20,
+                    ha="right"
+                )
+                axis.set_xlabel(
+                    "Category"
+                    if column in category_mappings
+                    else "Value"
+                )
+                axis.set_ylabel("Record count")
+
+                for bar, category in zip(bars, categories):
+                    axis.text(
+                        bar.get_x() + bar.get_width() / 2,
+                        bar.get_height(),
+                        str(counts[category]),
+                        ha="center",
+                        va="bottom",
+                        fontsize=8
+                    )
+
+            else:
+                axis.hist(
+                    values,
+                    bins=20,
+                    color=color,
+                    edgecolor="white",
+                    linewidth=0.7,
+                    alpha=0.9
+                )
+                mean_value = calculate_mean(values)
+                median_value = calculate_median(values)
+                axis.axvline(
+                    mean_value,
+                    color="#D1495B",
+                    linestyle="--",
+                    linewidth=1.6,
+                    label=f"Mean: {mean_value:.2f}"
+                )
+                axis.axvline(
+                    median_value,
+                    color="#264653",
+                    linestyle=":",
+                    linewidth=1.8,
+                    label=f"Median: {median_value:.2f}"
+                )
+                axis.set_xlabel(column)
+                axis.set_ylabel("Record count")
+                axis.legend(frameon=False, fontsize=8)
+                axis.text(
+                    0.98,
+                    0.96,
+                    f"n = {len(values)}",
+                    transform=axis.transAxes,
+                    ha="right",
+                    va="top",
+                    bbox={
+                        "boxstyle": "round,pad=0.3",
+                        "facecolor": "white",
+                        "edgecolor": "#C9D2D9",
+                        "alpha": 0.9
+                    }
+                )
+
+            axis.set_title(column, fontweight="bold")
+
+        for unused_index in range(len(columns), row_count * column_count):
+            axes[unused_index // column_count][unused_index % column_count].set_visible(False)
+
+        figure.suptitle(
+            "Numerical Column Distributions",
+            fontsize=16,
+            fontweight="bold",
+            color="#17324D"
+        )
+        figure.tight_layout(rect=(0, 0, 1, 0.97))
+
+    return figure
+
+
+def create_outcome_comparison_figure(
+    headers,
+    data,
+    numeric_columns,
+    category_mappings,
+    target_column="HeartDisease"
+):
+    if target_column not in headers:
+        return None
+
+    target_index = headers.index(target_column)
+    feature_columns = [
+        column for column in numeric_columns
+        if column != target_column
+    ]
+    values_by_column = _collect_numeric_values(
+        headers,
+        data,
+        feature_columns
+    )
+    feature_columns = list(values_by_column)
+
+    if not feature_columns:
+        return None
+
+    grouped_values = {}
+    target_counts = {}
+
+    for row in data:
+        if target_index >= len(row) or is_missing(row[target_index]):
+            continue
+
+        target_value = row[target_index]
+        target_counts[target_value] = target_counts.get(target_value, 0) + 1
+
+        if target_value not in grouped_values:
+            grouped_values[target_value] = {
+                column: [] for column in feature_columns
+            }
+
+        for column in feature_columns:
+            column_index = headers.index(column)
+            if column_index >= len(row) or is_missing(row[column_index]):
+                continue
+
+            try:
+                grouped_values[target_value][column].append(
+                    float(row[column_index])
+                )
+            except ValueError:
+                continue
+
+    target_values = list(grouped_values)
+
+    if not target_values:
+        return None
+
+    try:
+        target_values.sort(key=float)
+    except ValueError:
+        target_values.sort()
+
+    column_count = 3
+    row_count = math.ceil(len(feature_columns) / column_count)
+
+    with plt.rc_context({
+        "figure.facecolor": "white",
+        "axes.labelcolor": "#263238",
+        "axes.titlecolor": "#17324D",
+        "xtick.color": "#263238",
+        "ytick.color": "#263238",
+        "font.size": 9
+    }):
+        figure, axes = plt.subplots(
+            row_count,
+            column_count,
+            figsize=(15, 4.1 * row_count),
+            squeeze=False
+        )
+
+        for column_index, column in enumerate(feature_columns):
+            axis = axes[column_index // column_count][column_index % column_count]
+            _style_axes(axis)
+            combined_values = values_by_column[column]
+            is_discrete = _is_discrete_column(
+                column,
+                combined_values,
+                category_mappings
+            )
+
+            if is_discrete:
+                categories = sorted(set(combined_values))
+                bar_width = 0.8 / len(target_values)
+                positions = list(range(len(categories)))
+
+                for group_index, target_value in enumerate(target_values):
+                    group_values = grouped_values[target_value][column]
+                    counts = {}
+
+                    for value in group_values:
+                        counts[value] = counts.get(value, 0) + 1
+
+                    denominator = len(group_values)
+                    percentages = [
+                        100 * counts.get(category, 0) / denominator
+                        if denominator
+                        else 0
+                        for category in categories
+                    ]
+                    offsets = [
+                        position - 0.4 + bar_width / 2 + group_index * bar_width
+                        for position in positions
+                    ]
+                    bars = axis.bar(
+                        offsets,
+                        percentages,
+                        width=bar_width,
+                        color=COLORS[group_index % len(COLORS)],
+                        edgecolor="white"
+                    )
+
+                    for bar, percentage in zip(bars, percentages):
+                        if percentage > 0:
+                            axis.text(
+                                bar.get_x() + bar.get_width() / 2,
+                                percentage,
+                                f"{percentage:.0f}%",
+                                ha="center",
+                                va="bottom",
+                                fontsize=7
+                            )
+
+                axis.set_xticks(positions)
+                axis.set_xticklabels(
+                    _category_tick_labels(
+                        column,
+                        categories,
+                        category_mappings
+                    ),
+                    rotation=20,
+                    ha="right"
+                )
+                axis.set_ylabel("Share within outcome (%)")
+                axis.set_ylim(0, 105)
+
+            else:
+                all_values = []
+
+                for target_value in target_values:
+                    all_values.extend(grouped_values[target_value][column])
+
+                if not all_values:
+                    axis.text(
+                        0.5,
+                        0.5,
+                        "No values by outcome",
+                        transform=axis.transAxes,
+                        ha="center",
+                        va="center",
+                        color="#5B6573"
+                    )
+                    axis.set_xlabel(column)
+                    axis.set_title(column, fontweight="bold")
+                    continue
+
+                minimum = min(all_values)
+                maximum = max(all_values)
+
+                if minimum == maximum:
+                    minimum -= 0.5
+                    maximum += 0.5
+
+                bin_count = min(20, max(5, int(math.sqrt(len(all_values)))))
+                bin_width = (maximum - minimum) / bin_count
+                bin_edges = [
+                    minimum + index * bin_width
+                    for index in range(bin_count + 1)
+                ]
+
+                for group_index, target_value in enumerate(target_values):
+                    group_values = grouped_values[target_value][column]
+                    if not group_values:
+                        continue
+
+                    axis.hist(
+                        group_values,
+                        bins=bin_edges,
+                        density=True,
+                        alpha=0.55,
+                        color=COLORS[group_index % len(COLORS)],
+                        edgecolor="white",
+                        linewidth=0.6
+                    )
+
+                axis.set_ylabel("Density")
+
+            axis.set_xlabel(column)
+            axis.set_title(column, fontweight="bold")
+
+        for unused_index in range(len(feature_columns), row_count * column_count):
+            axes[unused_index // column_count][unused_index % column_count].set_visible(False)
+
+        legend_handles = [
+            Patch(
+                facecolor=COLORS[group_index % len(COLORS)],
+                label=(
+                    f"{target_column} = {target_value} "
+                    f"(n={target_counts[target_value]})"
+                )
+            )
+            for group_index, target_value in enumerate(target_values)
+        ]
+        figure.legend(
+            handles=legend_handles,
+            loc="upper center",
+            bbox_to_anchor=(0.5, 0.96),
+            ncol=len(legend_handles),
+            frameon=False
+        )
+        figure.suptitle(
+            "Feature Distributions by Heart Disease Outcome",
+            fontsize=16,
+            fontweight="bold",
+            color="#17324D",
+            y=1
+        )
+        figure.tight_layout(rect=(0, 0, 1, 0.9))
+
+    return figure

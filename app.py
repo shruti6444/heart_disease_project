@@ -1,3 +1,8 @@
+import matplotlib
+
+matplotlib.use("Agg")
+
+import matplotlib.pyplot as plt
 import streamlit as st
 import csv
 import math
@@ -13,9 +18,16 @@ from statistics import (
 )
 from missing_values import (
     find_missing_values,
+    is_missing,
     mean_imputation,
     median_imputation,
     mode_imputation
+)
+from categorical_encoding import encode_categorical_columns
+from duplicate_rows import remove_duplicate_rows
+from data_visualization import (
+    create_distribution_figure,
+    create_outcome_comparison_figure
 )
 
 # ============================================
@@ -36,8 +48,8 @@ st.set_page_config(
 st.title("❤️ Heart Disease Dataset Analysis")
 
 st.write(
-    "Dataset loading, sorting, pagination and "
-    "manual summary statistics."
+    "Dataset loading, categorical encoding, sorting, "
+    "pagination and manual summary statistics."
 )
 
 
@@ -93,7 +105,10 @@ def load_dataset(file_path, delimiter=","):
 # DATASET FILE
 # ============================================
 
-file_path = "heart.csv"
+file_path = os.path.join(
+    os.path.dirname(os.path.abspath(__file__)),
+    "heart.csv"
+)
 
 
 # ============================================
@@ -146,6 +161,68 @@ st.success(
 )
 
 # ============================================
+# DUPLICATE ROW CHECK AND REMOVAL
+# ============================================
+
+st.divider()
+
+st.header("🧹 Duplicate Row Check and Removal")
+
+st.write(
+    "Rows are compared field-by-field across every column. "
+    "Only exact duplicate records are removed; the first occurrence is kept."
+)
+
+loaded_record_count = len(data)
+data, duplicate_records = remove_duplicate_rows(data)
+duplicate_count = len(duplicate_records)
+
+loaded_col, duplicate_col, remaining_col = st.columns(3)
+
+with loaded_col:
+    st.metric("Records Loaded", loaded_record_count)
+
+with duplicate_col:
+    st.metric("Exact Duplicate Rows Removed", duplicate_count)
+
+with remaining_col:
+    st.metric("Records Remaining", len(data))
+
+if duplicate_records:
+    duplicate_display = []
+
+    for duplicate in duplicate_records:
+        row_dictionary = {
+            "Duplicate Record": duplicate["record_number"],
+            "Matches First Record": duplicate["matches_record_number"]
+        }
+
+        for column_index, column in enumerate(headers):
+            row_dictionary[column] = duplicate["values"][column_index]
+
+        duplicate_display.append(row_dictionary)
+
+    st.subheader("Removed Duplicate Records")
+    st.dataframe(
+        duplicate_display,
+        width="stretch",
+        hide_index=True
+    )
+else:
+    st.info("No exact duplicate rows were found.")
+
+st.markdown(
+    "**Impact on data integrity and machine learning:** Exact duplicates can "
+    "overweight repeated observations, skew summary statistics and class "
+    "frequencies, and cause train/test leakage that makes evaluation scores "
+    "look better than they generalize. Removing them reduces those risks. "
+    "However, identical rows may represent distinct real patients or events; "
+    "confirm that exact duplicates are accidental before using this dataset "
+    "for a study. This check does not identify near-duplicates or repeated "
+    "patients with differing measurements."
+)
+
+# ============================================
 # MISSING VALUE ANALYSIS
 # ============================================
 
@@ -191,7 +268,7 @@ for column in headers:
 
 st.dataframe(
     missing_display,
-    use_container_width=True,
+    width="stretch",
     hide_index=True
 )
 
@@ -311,9 +388,72 @@ for row in imputed_data:
 
 st.dataframe(
     display_imputed_data,
-    use_container_width=True,
+    width="stretch",
     hide_index=True
 )
+
+# ============================================
+# CATEGORICAL DATA ENCODING
+# ============================================
+
+st.divider()
+
+st.header("🔢 Categorical Data Encoding")
+
+st.write(
+    "Text-valued columns are converted using manually built mappings. "
+    "Numeric columns are unchanged, missing values are left as-is, and "
+    "unseen categories receive the next available code."
+)
+
+encoded_data, category_mappings = encode_categorical_columns(
+    headers,
+    imputed_data
+)
+
+if category_mappings:
+
+    mapping_display = []
+
+    for column, mapping in category_mappings.items():
+        for category, code in mapping.items():
+            mapping_display.append({
+                "Column": column,
+                "Category": category,
+                "Numerical Code": code
+            })
+
+    st.subheader("Category Mappings")
+
+    st.dataframe(
+        mapping_display,
+        width="stretch",
+        hide_index=True
+    )
+
+    encoded_display_data = []
+
+    for row in encoded_data:
+        row_dictionary = {}
+
+        for i in range(len(headers)):
+            row_dictionary[headers[i]] = row[i]
+
+        encoded_display_data.append(row_dictionary)
+
+    st.subheader("Dataset with Categorical Columns Encoded")
+
+    st.dataframe(
+        encoded_display_data,
+        width="stretch",
+        hide_index=True
+    )
+
+else:
+
+    st.info("No categorical columns were found.")
+
+data = encoded_data
 
 # ============================================
 # DATASET INFORMATION
@@ -350,6 +490,72 @@ with col3:
 
 
 # ============================================
+# NUMERICAL DISTRIBUTION VISUALIZATIONS
+# ============================================
+
+numeric_columns = []
+
+for column_index in range(len(headers)):
+    is_numeric = True
+    has_numeric_value = False
+
+    for row in data:
+        if is_missing(row[column_index]):
+            continue
+
+        try:
+            float(row[column_index])
+            has_numeric_value = True
+        except ValueError:
+            is_numeric = False
+            break
+
+    if is_numeric and has_numeric_value:
+        numeric_columns.append(headers[column_index])
+
+st.divider()
+st.header("📈 Numerical Distributions")
+st.write(
+    "Each numerical column is shown with a histogram or category-frequency "
+    "plot. Dashed and dotted lines mark the mean and median on continuous "
+    "features. The second figure compares every feature with HeartDisease "
+    "outcomes; encoded categories are compared as within-outcome percentages."
+)
+
+if numeric_columns:
+    distribution_figure = create_distribution_figure(
+        headers,
+        data,
+        numeric_columns,
+        category_mappings
+    )
+
+    if distribution_figure is not None:
+        st.subheader("Distribution of All Numerical Columns")
+        st.pyplot(distribution_figure, width="stretch")
+        plt.close(distribution_figure)
+
+    comparison_figure = create_outcome_comparison_figure(
+        headers,
+        data,
+        numeric_columns,
+        category_mappings
+    )
+
+    if comparison_figure is not None:
+        st.subheader("Comparisons by Heart Disease Outcome")
+        st.pyplot(comparison_figure, width="stretch")
+        plt.close(comparison_figure)
+    else:
+        st.info(
+            "Outcome comparisons are unavailable because a HeartDisease "
+            "target column or comparable numerical features were not found."
+        )
+else:
+    st.info("No numerical columns are available to visualize.")
+
+
+# ============================================
 # SUMMARY STATISTICS
 # ============================================
 
@@ -362,36 +568,6 @@ st.write(
     "using Pandas, NumPy or built-in statistical "
     "functions."
 )
-
-
-# ============================================
-# FIND NUMERICAL COLUMNS
-# ============================================
-
-numeric_columns = []
-
-
-for column_index in range(len(headers)):
-
-    is_numeric = True
-
-    for row in data:
-
-        try:
-
-            float(row[column_index])
-
-        except ValueError:
-
-            is_numeric = False
-
-            break
-
-    if is_numeric:
-
-        numeric_columns.append(
-            headers[column_index]
-        )
 
 
 # ============================================
@@ -417,6 +593,9 @@ if len(numeric_columns) > 0:
 
 
     for row in data:
+
+        if is_missing(row[selected_index]):
+            continue
 
         try:
 
@@ -562,6 +741,9 @@ is_numeric_column = True
 
 for row in sorted_data:
 
+    if is_missing(row[sort_index]):
+        continue
+
     try:
 
         float(row[sort_index])
@@ -586,29 +768,35 @@ if is_numeric_column:
             n - i - 1
         ):
 
-            value1 = float(
-                sorted_data[j][sort_index]
-            )
-
-            value2 = float(
-                sorted_data[j + 1][sort_index]
-            )
+            raw_value1 = sorted_data[j][sort_index]
+            raw_value2 = sorted_data[j + 1][sort_index]
+            value1_missing = is_missing(raw_value1)
+            value2_missing = is_missing(raw_value2)
 
 
             should_swap = False
 
 
-            if sort_order == "Ascending":
+            if value1_missing and not value2_missing:
 
-                if value1 > value2:
+                should_swap = True
 
-                    should_swap = True
+            elif not value1_missing and not value2_missing:
 
-            else:
+                value1 = float(raw_value1)
+                value2 = float(raw_value2)
 
-                if value1 < value2:
+                if sort_order == "Ascending":
 
-                    should_swap = True
+                    if value1 > value2:
+
+                        should_swap = True
+
+                else:
+
+                    if value1 < value2:
+
+                        should_swap = True
 
 
             if should_swap:
@@ -635,15 +823,13 @@ else:
             n - i - 1
         ):
 
-            value1 = (
+            value1 = str(
                 sorted_data[j][sort_index]
-                .lower()
-            )
+            ).lower()
 
-            value2 = (
+            value2 = str(
                 sorted_data[j + 1][sort_index]
-                .lower()
-            )
+            ).lower()
 
 
             should_swap = False
@@ -755,7 +941,7 @@ for row in page_data:
 
 st.dataframe(
     display_data,
-    use_container_width=True,
+    width="stretch",
     hide_index=True
 )
 
