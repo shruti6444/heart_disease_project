@@ -23,13 +23,14 @@ from missing_values import (
     median_imputation,
     mode_imputation
 )
-from categorical_encoding import encode_categorical_columns
+from categorical_encoding import one_hot_encode_categorical_columns
 from duplicate_rows import remove_duplicate_rows
 from data_visualization import (
     create_distribution_figure,
     create_outcome_comparison_figure
 )
 from feature_scaling import robust_scale_features
+from feature_engineering import add_cholesterol_maxhr_risk_factor
 
 # ============================================
 # PAGE CONFIGURATION
@@ -399,32 +400,33 @@ st.dataframe(
 
 st.divider()
 
-st.header("🔢 Categorical Data Encoding")
+st.header("🔢 Manual One-Hot Encoding")
 
 st.write(
-    "Text-valued columns are converted using manually built mappings. "
-    "Numeric columns are unchanged, missing values are left as-is, and "
-    "unseen categories receive the next available code."
+    "Each observed category gets a manually generated binary column. "
+    "Numeric columns remain unchanged and missing categories become all-zero "
+    "indicator values. Pass the returned mapping with future data; unseen "
+    "categories are added as new columns without changing existing mappings."
 )
 
-encoded_data, category_mappings = encode_categorical_columns(
+one_hot_headers, one_hot_data, one_hot_mappings = one_hot_encode_categorical_columns(
     headers,
     imputed_data
 )
 
-if category_mappings:
+if one_hot_mappings:
 
     mapping_display = []
 
-    for column, mapping in category_mappings.items():
-        for category, code in mapping.items():
+    for column, mapping in one_hot_mappings.items():
+        for category, dummy_column in mapping.items():
             mapping_display.append({
-                "Column": column,
+                "Source Column": column,
                 "Category": category,
-                "Numerical Code": code
+                "One-Hot Column": dummy_column
             })
 
-    st.subheader("Category Mappings")
+    st.subheader("Category-to-Column Mapping")
 
     st.dataframe(
         mapping_display,
@@ -434,15 +436,15 @@ if category_mappings:
 
     encoded_display_data = []
 
-    for row in encoded_data:
+    for row in one_hot_data:
         row_dictionary = {}
 
-        for i in range(len(headers)):
-            row_dictionary[headers[i]] = row[i]
+        for i in range(len(one_hot_headers)):
+            row_dictionary[one_hot_headers[i]] = row[i]
 
         encoded_display_data.append(row_dictionary)
 
-    st.subheader("Dataset with Categorical Columns Encoded")
+    st.subheader("Dataset with One-Hot Encoded Categories")
 
     st.dataframe(
         encoded_display_data,
@@ -454,7 +456,75 @@ else:
 
     st.info("No categorical columns were found.")
 
-data = encoded_data
+headers = one_hot_headers
+data = one_hot_data
+category_mappings = {}
+
+for mapping in one_hot_mappings.values():
+    for dummy_column in mapping.values():
+        category_mappings[dummy_column] = {
+            "No": 0,
+            "Yes": 1
+        }
+
+# ============================================
+# CHOLESTEROL / MAX HEART RATE FEATURE
+# ============================================
+
+st.divider()
+st.header("🧪 Engineered Cardiovascular Feature")
+st.write(
+    "This exploratory score combines high cholesterol percentile, low "
+    "maximum-heart-rate percentile, and their interaction. Percentiles use "
+    "mid-ranks among rows with both measurements. Nonpositive measurements "
+    "are treated as unavailable."
+)
+st.latex(
+    r"\text{risk\_factor} = 0.40C + 0.40(100-H) "
+    r"+ 0.20\frac{C(100-H)}{100}"
+)
+st.caption(
+    "C is the cholesterol percentile and H is the MaxHR percentile. "
+    "The interaction raises the score when high cholesterol and low MaxHR "
+    "occur together. This dataset-relative feature is not clinically "
+    "validated and is not a diagnosis or medical risk estimate."
+)
+
+try:
+    headers, data, risk_factor_details = add_cholesterol_maxhr_risk_factor(
+        headers,
+        data
+    )
+
+    scored_count = 0
+
+    for detail in risk_factor_details:
+        if detail["risk_factor"] is not None:
+            scored_count += 1
+
+    risk_col, missing_risk_col = st.columns(2)
+
+    with risk_col:
+        st.metric("Records Scored", scored_count)
+
+    with missing_risk_col:
+        st.metric(
+            "Records Missing/Invalid Inputs",
+            len(data) - scored_count
+        )
+
+    st.caption(
+        "Showing the first 20 rows of percentile and interaction details; "
+        "the full risk_factor column is included in the processed dataset."
+    )
+    st.dataframe(
+        risk_factor_details[:20],
+        width="stretch",
+        hide_index=True
+    )
+
+except ValueError as error:
+    st.warning(f"Risk-factor feature was not created: {error}")
 
 # ============================================
 # DATASET INFORMATION
