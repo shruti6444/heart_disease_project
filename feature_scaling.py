@@ -34,6 +34,23 @@ def _percentile_from_sorted(sorted_values, percentile):
     )
 
 
+def calculate_manual_quartiles(values):
+    if not values:
+        return {
+            "q1": 0,
+            "median": 0,
+            "q3": 0
+        }
+
+    sorted_values = _manually_sorted(values)
+
+    return {
+        "q1": _percentile_from_sorted(sorted_values, 25),
+        "median": _percentile_from_sorted(sorted_values, 50),
+        "q3": _percentile_from_sorted(sorted_values, 75)
+    }
+
+
 def robust_scale_features(
     headers,
     data,
@@ -68,10 +85,10 @@ def robust_scale_features(
         if not values:
             continue
 
-        sorted_values = _manually_sorted(values)
-        median = _percentile_from_sorted(sorted_values, 50)
-        first_quartile = _percentile_from_sorted(sorted_values, 25)
-        third_quartile = _percentile_from_sorted(sorted_values, 75)
+        quartiles = calculate_manual_quartiles(values)
+        median = quartiles["median"]
+        first_quartile = quartiles["q1"]
+        third_quartile = quartiles["q3"]
         interquartile_range = third_quartile - first_quartile
 
         # A unit scale preserves offsets when the robust spread is zero.

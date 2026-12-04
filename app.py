@@ -31,6 +31,11 @@ from data_visualization import (
 )
 from feature_scaling import robust_scale_features
 from feature_engineering import add_cholesterol_maxhr_risk_factor
+from csv_storage import write_csv_file
+from outlier_analysis import (
+    analyze_feature_outliers,
+    create_manual_boxplot_figure
+)
 
 # ============================================
 # PAGE CONFIGURATION
@@ -587,10 +592,10 @@ for column_index in range(len(headers)):
 st.divider()
 st.header("📈 Numerical Distributions")
 st.write(
-    "Each numerical column is shown with a histogram or category-frequency "
-    "plot. Dashed and dotted lines mark the mean and median on continuous "
-    "features. The second figure compares every feature with HeartDisease "
-    "outcomes; encoded categories are compared as within-outcome percentages."
+    "All numerical columns use manually calculated bins and frequencies, "
+    "drawn with bar primitives rather than a built-in histogram function. "
+    "Dashed and dotted lines mark the mean and median on continuous features. "
+    "Outcome comparisons use shared bins and within-outcome frequencies."
 )
 
 if numeric_columns:
@@ -624,6 +629,70 @@ if numeric_columns:
         )
 else:
     st.info("No numerical columns are available to visualize.")
+
+
+# ============================================
+# MANUAL BOX PLOTS AND OUTLIER ANALYSIS
+# ============================================
+
+st.divider()
+st.header("📦 Manual Box Plots and Outliers")
+st.write(
+    "Quartiles are calculated manually. The lower and upper outlier fences "
+    "are Q1 − 1.5×IQR and Q3 + 1.5×IQR. One-hot indicators, binary features, "
+    "the HeartDisease target, and nonpositive Cholesterol/MaxHR measurements "
+    "are excluded because their box plots are not useful for continuous-value "
+    "outlier analysis."
+)
+
+outlier_feature_results = analyze_feature_outliers(
+    headers,
+    data,
+    numeric_columns,
+    categorical_columns=category_mappings.keys(),
+    target_column="HeartDisease"
+)
+
+if outlier_feature_results:
+    outlier_records = []
+
+    for result in outlier_feature_results:
+        outlier_records.extend(result["outliers"])
+
+    feature_count, outlier_count = st.columns(2)
+
+    with feature_count:
+        st.metric("Continuous Features Analyzed", len(outlier_feature_results))
+
+    with outlier_count:
+        st.metric("Outlier Observations", len(outlier_records))
+
+    boxplot_figure = create_manual_boxplot_figure(
+        outlier_feature_results
+    )
+
+    if boxplot_figure is not None:
+        st.pyplot(boxplot_figure, width="stretch")
+        plt.close(boxplot_figure)
+
+    if outlier_records:
+        st.subheader("Records Outside the 1.5×IQR Fences")
+
+        if len(outlier_records) > 100:
+            st.caption(
+                "Showing the first 100 outlier records; the metric above "
+                "counts all detected outliers."
+            )
+
+        st.dataframe(
+            outlier_records[:100],
+            width="stretch",
+            hide_index=True
+        )
+    else:
+        st.info("No observations fell outside the 1.5×IQR fences.")
+else:
+    st.info("No continuous numerical features were available for box plots.")
 
 
 # ============================================
@@ -692,6 +761,33 @@ if scaling_parameters:
     )
 else:
     st.info("No eligible numerical features were found to scale.")
+
+st.subheader("💾 Save Processed Data")
+st.caption(
+    "Writes the one-hot encoded dataset, engineered risk_factor, and "
+    "robust-scaled numerical features to processed_heart.csv. "
+    "The HeartDisease target remains unchanged. Saving again replaces this "
+    "generated output file."
+)
+
+processed_csv_path = os.path.join(
+    os.path.dirname(os.path.abspath(__file__)),
+    "processed_heart.csv"
+)
+
+if st.button("Save processed data to CSV"):
+    try:
+        saved_rows = write_csv_file(
+            processed_csv_path,
+            headers,
+            scaled_data
+        )
+    except OSError as error:
+        st.error(f"Could not write processed_heart.csv: {error}")
+    else:
+        st.success(
+            f"Saved {saved_rows} processed records to {processed_csv_path}"
+        )
 
 
 # ============================================

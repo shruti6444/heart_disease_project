@@ -1,6 +1,7 @@
 import unittest
 
 from data_visualization import (
+    calculate_manual_histogram,
     create_distribution_figure,
     create_outcome_comparison_figure
 )
@@ -8,6 +9,21 @@ import matplotlib.pyplot as plt
 
 
 class DistributionFigureTests(unittest.TestCase):
+    def test_manual_binning_assigns_boundary_and_maximum_values(self):
+        bin_edges, frequencies = calculate_manual_histogram(
+            [0, 1, 1.5, 2, 3],
+            2
+        )
+
+        self.assertEqual(bin_edges, [0.0, 1.5, 3.0])
+        self.assertEqual(frequencies, [2, 3])
+
+    def test_manual_binning_handles_constant_values(self):
+        bin_edges, frequencies = calculate_manual_histogram([5, 5, 5], 8)
+
+        self.assertEqual(bin_edges, [4.5, 5.5])
+        self.assertEqual(frequencies, [3])
+
     def test_builds_all_column_distributions_and_outcome_comparisons(self):
         headers = ["Age", "Sex", "HeartDisease"]
         data = [

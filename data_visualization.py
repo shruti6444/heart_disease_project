@@ -33,14 +33,75 @@ def _collect_numeric_values(headers, data, columns):
                 continue
 
             try:
-                values.append(float(row[column_index]))
+                value = float(row[column_index])
             except ValueError:
                 continue
+
+            if math.isfinite(value):
+                values.append(value)
 
         if values:
             values_by_column[column] = values
 
     return values_by_column
+
+
+def _calculate_bin_frequencies(values, bin_edges):
+    bin_count = len(bin_edges) - 1
+    frequencies = [0] * bin_count
+
+    if bin_count <= 0:
+        return frequencies
+
+    minimum = bin_edges[0]
+    maximum = bin_edges[-1]
+    bin_width = (maximum - minimum) / bin_count
+
+    for value in values:
+        if value < minimum or value > maximum:
+            continue
+
+        if value == maximum:
+            bin_index = bin_count - 1
+        else:
+            bin_index = int((value - minimum) / bin_width)
+
+        if bin_index < 0:
+            bin_index = 0
+        elif bin_index >= bin_count:
+            bin_index = bin_count - 1
+
+        frequencies[bin_index] += 1
+
+    return frequencies
+
+
+def calculate_manual_histogram(values, bin_count):
+    if bin_count < 1:
+        raise ValueError("Histogram bin count must be at least one.")
+
+    if not values:
+        return [], []
+
+    minimum = values[0]
+    maximum = values[0]
+
+    for value in values[1:]:
+        if value < minimum:
+            minimum = value
+        if value > maximum:
+            maximum = value
+
+    if minimum == maximum:
+        bin_edges = [minimum - 0.5, maximum + 0.5]
+    else:
+        bin_width = (maximum - minimum) / bin_count
+        bin_edges = [
+            minimum + index * bin_width
+            for index in range(bin_count + 1)
+        ]
+
+    return bin_edges, _calculate_bin_frequencies(values, bin_edges)
 
 
 def _is_discrete_column(column, values, category_mappings):
@@ -153,14 +214,41 @@ def create_distribution_figure(headers, data, numeric_columns, category_mappings
                     )
 
             else:
-                axis.hist(
+                bin_count = min(20, max(5, int(math.sqrt(len(values)))))
+                bin_edges, frequencies = calculate_manual_histogram(
                     values,
-                    bins=20,
+                    bin_count
+                )
+                bin_centers = [
+                    (bin_edges[index] + bin_edges[index + 1]) / 2
+                    for index in range(len(frequencies))
+                ]
+                bin_widths = [
+                    bin_edges[index + 1] - bin_edges[index]
+                    for index in range(len(frequencies))
+                ]
+                bars = axis.bar(
+                    bin_centers,
+                    frequencies,
+                    width=bin_widths,
+                    align="center",
                     color=color,
                     edgecolor="white",
                     linewidth=0.7,
                     alpha=0.9
                 )
+
+                for bar, frequency in zip(bars, frequencies):
+                    if frequency > 0:
+                        axis.text(
+                            bar.get_x() + bar.get_width() / 2,
+                            frequency,
+                            str(frequency),
+                            ha="center",
+                            va="bottom",
+                            fontsize=7
+                        )
+
                 mean_value = calculate_mean(values)
                 median_value = calculate_median(values)
                 axis.axvline(
@@ -178,7 +266,7 @@ def create_distribution_figure(headers, data, numeric_columns, category_mappings
                     label=f"Median: {median_value:.2f}"
                 )
                 axis.set_xlabel(column)
-                axis.set_ylabel("Record count")
+                axis.set_ylabel("Frequency")
                 axis.legend(frameon=False, fontsize=8)
                 axis.text(
                     0.98,
@@ -376,18 +464,18 @@ def create_outcome_comparison_figure(
                     axis.set_title(column, fontweight="bold")
                     continue
 
-                minimum = min(all_values)
-                maximum = max(all_values)
-
-                if minimum == maximum:
-                    minimum -= 0.5
-                    maximum += 0.5
-
                 bin_count = min(20, max(5, int(math.sqrt(len(all_values)))))
-                bin_width = (maximum - minimum) / bin_count
-                bin_edges = [
-                    minimum + index * bin_width
-                    for index in range(bin_count + 1)
+                bin_edges, _ = calculate_manual_histogram(
+                    all_values,
+                    bin_count
+                )
+                bin_centers = [
+                    (bin_edges[index] + bin_edges[index + 1]) / 2
+                    for index in range(len(bin_edges) - 1)
+                ]
+                bin_widths = [
+                    bin_edges[index + 1] - bin_edges[index]
+                    for index in range(len(bin_edges) - 1)
                 ]
 
                 for group_index, target_value in enumerate(target_values):
@@ -395,17 +483,34 @@ def create_outcome_comparison_figure(
                     if not group_values:
                         continue
 
-                    axis.hist(
+                    frequencies = _calculate_bin_frequencies(
                         group_values,
-                        bins=bin_edges,
-                        density=True,
-                        alpha=0.55,
+                        bin_edges
+                    )
+                    denominator = len(group_values)
+                    percentages = [
+                        100 * frequency / denominator
+                        for frequency in frequencies
+                    ]
+                    group_width = 0.8 / len(target_values)
+                    offsets = [
+                        center
+                        - width / 2
+                        + group_width * (group_index + 0.5)
+                        for center, width in zip(bin_centers, bin_widths)
+                    ]
+                    axis.bar(
+                        offsets,
+                        percentages,
+                        width=[
+                            group_width * width
+                            for width in bin_widths
+                        ],
                         color=COLORS[group_index % len(COLORS)],
-                        edgecolor="white",
-                        linewidth=0.6
+                        edgecolor="white"
                     )
 
-                axis.set_ylabel("Density")
+                axis.set_ylabel("Within-outcome frequency (%)")
 
             axis.set_xlabel(column)
             axis.set_title(column, fontweight="bold")
