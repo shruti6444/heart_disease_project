@@ -5,7 +5,7 @@ import matplotlib
 matplotlib.use("Agg")
 
 import matplotlib.pyplot as plt
-from matplotlib.patches import Patch
+from matplotlib.patches import Patch, Rectangle
 
 from missing_values import is_missing
 from statistics import calculate_mean, calculate_median
@@ -19,6 +19,150 @@ COLORS = [
     "#8A5A9E",
     "#6A994E"
 ]
+
+MISSING_COLOR_START = "#FDE68A"
+MISSING_COLOR_END = "#C2410C"
+OBSERVED_COLOR = "#E8EEF2"
+
+
+def _interpolate_hex_color(start_color, end_color, fraction):
+    start = tuple(
+        int(start_color[index:index + 2], 16)
+        for index in (1, 3, 5)
+    )
+    end = tuple(
+        int(end_color[index:index + 2], 16)
+        for index in (1, 3, 5)
+    )
+    fraction = max(0, min(1, fraction))
+    channels = [
+        round(start[index] + (end[index] - start[index]) * fraction)
+        for index in range(3)
+    ]
+    return "#{:02X}{:02X}{:02X}".format(*channels)
+
+
+def create_missing_values_figure(headers, data):
+    if not headers or not data:
+        return None
+
+    column_indexes = {
+        column: index for index, column in enumerate(headers)
+    }
+    missing_counts = {column: 0 for column in headers}
+
+    for row in data:
+        for column, column_index in column_indexes.items():
+            if (
+                column_index >= len(row)
+                or is_missing(row[column_index])
+            ):
+                missing_counts[column] += 1
+
+    if not any(missing_counts.values()):
+        return None
+
+    row_count = len(data)
+    column_count = len(headers)
+    column_rates = {
+        column: missing_counts[column] / row_count
+        for column in headers
+    }
+
+    with plt.rc_context({
+        "figure.facecolor": "white",
+        "axes.facecolor": "white",
+        "axes.labelcolor": "#263238",
+        "axes.titlecolor": "#17324D",
+        "xtick.color": "#263238",
+        "ytick.color": "#263238",
+        "font.size": 9
+    }):
+        figure, axis = plt.subplots(
+            figsize=(max(10, min(18, column_count * 1.15)), 7)
+        )
+
+        for row_index, row in enumerate(data):
+            for column_index, column in enumerate(headers):
+                value_is_missing = (
+                    column_index >= len(row)
+                    or is_missing(row[column_index])
+                )
+                color = OBSERVED_COLOR
+
+                if value_is_missing:
+                    color = _interpolate_hex_color(
+                        MISSING_COLOR_START,
+                        MISSING_COLOR_END,
+                        column_rates[column]
+                    )
+
+                axis.add_patch(Rectangle(
+                    (column_index, row_index),
+                    1,
+                    1,
+                    facecolor=color,
+                    edgecolor="white",
+                    linewidth=0.35
+                ))
+
+        axis.set_xlim(0, column_count)
+        axis.set_ylim(row_count, 0)
+        axis.set_xticks([
+            column_index + 0.5
+            for column_index in range(column_count)
+        ])
+        axis.set_xticklabels(headers, rotation=45, ha="right")
+
+        row_tick_step = max(1, math.ceil(row_count / 20))
+        row_ticks = list(range(0, row_count, row_tick_step))
+        axis.set_yticks([row_index + 0.5 for row_index in row_ticks])
+        axis.set_yticklabels([str(row_index + 1) for row_index in row_ticks])
+        axis.set_xlabel("Column")
+        axis.set_ylabel("Record")
+        axis.set_title(
+            "Missing Values by Record and Column",
+            fontweight="bold"
+        )
+        axis.tick_params(length=0)
+
+        legend_handles = [
+            Patch(facecolor=OBSERVED_COLOR, label="Observed"),
+            Patch(
+                facecolor=_interpolate_hex_color(
+                    MISSING_COLOR_START,
+                    MISSING_COLOR_END,
+                    0.1
+                ),
+                label="Missing (lower column rate)"
+            ),
+            Patch(
+                facecolor=_interpolate_hex_color(
+                    MISSING_COLOR_START,
+                    MISSING_COLOR_END,
+                    0.5
+                ),
+                label="Missing (medium column rate)"
+            ),
+            Patch(
+                facecolor=_interpolate_hex_color(
+                    MISSING_COLOR_START,
+                    MISSING_COLOR_END,
+                    1
+                ),
+                label="Missing (higher column rate)"
+            )
+        ]
+        axis.legend(
+            handles=legend_handles,
+            loc="upper left",
+            bbox_to_anchor=(1.01, 1),
+            frameon=False,
+            title="Cell color"
+        )
+        figure.tight_layout()
+
+    return figure
 
 
 def _collect_numeric_values(headers, data, columns):

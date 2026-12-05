@@ -3,12 +3,38 @@ import unittest
 from data_visualization import (
     calculate_manual_histogram,
     create_distribution_figure,
+    create_missing_values_figure,
     create_outcome_comparison_figure
 )
 import matplotlib.pyplot as plt
 
 
 class DistributionFigureTests(unittest.TestCase):
+    def test_missing_value_grid_marks_missing_cells_and_uses_gradient(self):
+        figure = create_missing_values_figure(
+            ["Age", "Sex"],
+            [["40", ""], ["?", "M"], ["50", ""]]
+        )
+
+        self.assertIsNotNone(figure)
+        cells = figure.axes[0].patches
+        self.assertEqual(len(cells), 6)
+        self.assertNotEqual(
+            cells[0].get_facecolor(),
+            cells[2].get_facecolor()
+        )
+        self.assertNotEqual(
+            cells[2].get_facecolor(),
+            cells[5].get_facecolor()
+        )
+        plt.close(figure)
+
+    def test_missing_value_grid_is_omitted_when_data_has_no_missing_values(self):
+        self.assertIsNone(create_missing_values_figure(
+            ["Age", "Sex"],
+            [["40", "F"], ["50", "M"]]
+        ))
+
     def test_manual_binning_assigns_boundary_and_maximum_values(self):
         bin_edges, frequencies = calculate_manual_histogram(
             [0, 1, 1.5, 2, 3],

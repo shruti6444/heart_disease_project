@@ -27,6 +27,7 @@ from categorical_encoding import one_hot_encode_categorical_columns
 from duplicate_rows import remove_duplicate_rows
 from data_visualization import (
     create_distribution_figure,
+    create_missing_values_figure,
     create_outcome_comparison_figure
 )
 from feature_scaling import robust_scale_features
@@ -284,6 +285,17 @@ st.metric(
     "Total Missing Values",
     total_missing
 )
+
+missing_values_figure = create_missing_values_figure(headers, data)
+if missing_values_figure is not None:
+    st.write(
+        "Each record/column cell is drawn manually. Missing-cell colors use "
+        "a custom gradient based on the column's missing-value rate."
+    )
+    st.pyplot(missing_values_figure, width="stretch")
+    plt.close(missing_values_figure)
+else:
+    st.info("No missing values are present to visualize.")
 
 
 # ============================================
