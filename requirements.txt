@@ -1,0 +1,4 @@
+matplotlib>=3.7,<4.0
+notebook>=7,<8
+pandas>=1.5,<4.0
+streamlit>=1.50,<2.0
